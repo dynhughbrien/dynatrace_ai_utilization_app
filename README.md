@@ -1,8 +1,8 @@
-# Getting Started with your Dynatrace App
+# dynatrace_ai_utilization_app
 
-This project was bootstrapped with Dynatrace App Toolkit.
+Dynatrace Application for Comparing AI Utilization.
 
-It uses React in combination with TypeScript, to provide great developer experience.
+This project was bootstrapped with Dynatrace App Toolkit. It uses React in combination with TypeScript, to provide great developer experience.
 
 ## Available Scripts
 
@@ -22,7 +22,7 @@ Builds the app for production to the `dist` folder. It correctly bundles your ap
 
 Builds the app and deploys it to the specified environment in `app.config.json`.
 
-### `npm run uninstall
+### `npm run uninstall`
 
 Uninstalls the app from the specified environment in `app.config.json`.
 
