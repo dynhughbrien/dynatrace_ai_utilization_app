@@ -1,0 +1,98 @@
+// =============================================================================
+// LOGS — On-Prem LLMs (Ollama and similar) with genai_* attributes
+// AI logs are identified by log attributes containing the `genai_` prefix.
+// =============================================================================
+
+// -----------------------------------------------------------------------------
+// 1) All AI-relevant logs — any field name starting with genai_, last 1h
+// -----------------------------------------------------------------------------
+fetch logs, from: now() - 1h
+| filter isNotNull(genai_model)
+    or isNotNull(genai_prompt)
+    or isNotNull(genai_response)
+    or isNotNull(genai_request_id)
+    or isNotNull(genai_provider)
+| fields timestamp, loglevel, host.name, k8s.namespace.name, k8s.container.name,
+         genai_model, genai_provider, genai_request_id, content
+| sort timestamp desc
+| limit 200
+
+
+// -----------------------------------------------------------------------------
+// 2) Ollama-specific logs — last 6h
+// -----------------------------------------------------------------------------
+fetch logs, from: now() - 6h
+| filter contains(lower(k8s.container.name), "ollama")
+    or contains(lower(process.executable.name), "ollama")
+    or contains(lower(content), "ollama")
+| fields timestamp, loglevel, host.name, k8s.namespace.name, content
+| sort timestamp desc
+| limit 200
+
+
+// -----------------------------------------------------------------------------
+// 3) AI log volume per minute — by source/provider
+// -----------------------------------------------------------------------------
+fetch logs, from: now() - 24h
+| filter isNotNull(genai_model) or isNotNull(genai_provider)
+| makeTimeseries
+    records = count(),
+    interval: 5m,
+    by: {provider = coalesce(genai_provider, "unknown"), loglevel}
+
+
+// -----------------------------------------------------------------------------
+// 4) Top models by log volume + error rate — last 24h
+// -----------------------------------------------------------------------------
+fetch logs, from: now() - 24h
+| filter isNotNull(genai_model)
+| summarize
+    records = count(),
+    errors  = countIf(loglevel == "ERROR"),
+    warns   = countIf(loglevel == "WARN"),
+    by: {genai_model, genai_provider}
+| fieldsAdd error_rate_pct = (errors * 100.0) / records
+| sort records desc
+| limit 25
+
+
+// -----------------------------------------------------------------------------
+// 5) On-prem LLM byte ingest — approximated from log content length
+// -----------------------------------------------------------------------------
+fetch logs, from: now() - 24h
+| filter isNotNull(genai_model) or contains(lower(k8s.container.name), "ollama")
+| fieldsAdd bytes = stringLength(content)
+| summarize
+    records = count(),
+    total_bytes = sum(bytes),
+    total_mb = sum(bytes) / 1024 / 1024,
+    by: {k8s.namespace.name, k8s.container.name}
+| sort total_mb desc
+| limit 25
+
+
+// -----------------------------------------------------------------------------
+// 6) Top error / warning messages from on-prem LLMs — last 24h
+// -----------------------------------------------------------------------------
+fetch logs, from: now() - 24h
+| filter in(loglevel, "ERROR", "WARN", "FATAL")
+| filter isNotNull(genai_model)
+    or contains(lower(k8s.container.name), "ollama")
+| summarize count = count(), by: {loglevel, content}
+| sort `count` desc
+| limit 25
+
+
+// -----------------------------------------------------------------------------
+// 7) Latency signal from on-prem LLM logs — when genai_duration_ms is present
+// -----------------------------------------------------------------------------
+fetch logs, from: now() - 6h
+| filter isNotNull(genai_duration_ms)
+| fieldsAdd duration_ms = toDouble(genai_duration_ms)
+| summarize
+    calls = count(),
+    p50_ms = percentile(duration_ms, 50),
+    p95_ms = percentile(duration_ms, 95),
+    p99_ms = percentile(duration_ms, 99),
+    by: {genai_model}
+| sort calls desc

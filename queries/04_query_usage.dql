@@ -1,0 +1,75 @@
+// =============================================================================
+// QUERY / READ USAGE — Grail consumption
+// Audits DQL executions against Grail: who queried, what was scanned,
+// duration, and cost signals.
+// Data object: dt.system.query_executions
+// =============================================================================
+
+// -----------------------------------------------------------------------------
+// 1) Recent query executions — last 24h
+// -----------------------------------------------------------------------------
+fetch dt.system.query_executions, from: now() - 24h
+| fields timestamp, user.email, user, status, execution_duration_ms,
+         scanned_bytes, scanned_records, bucket, table, query_string
+| sort timestamp desc
+| limit 100
+
+
+// -----------------------------------------------------------------------------
+// 2) Top users by query volume — last 7d
+// -----------------------------------------------------------------------------
+fetch dt.system.query_executions, from: now() - 7d
+| summarize
+    queries = count(),
+    total_scanned_gb = sum(scanned_bytes) / 1024 / 1024 / 1024,
+    avg_duration_ms = avg(execution_duration_ms),
+    by: {user.email}
+| sort queries desc
+| limit 25
+
+
+// -----------------------------------------------------------------------------
+// 3) Top queries by scanned bytes — heaviest readers, last 24h
+// -----------------------------------------------------------------------------
+fetch dt.system.query_executions, from: now() - 24h
+| filter isNotNull(scanned_bytes)
+| summarize
+    executions = count(),
+    total_scanned_gb = sum(scanned_bytes) / 1024 / 1024 / 1024,
+    avg_scanned_mb = avg(scanned_bytes) / 1024 / 1024,
+    by: {query_string}
+| sort total_scanned_gb desc
+| limit 20
+
+
+// -----------------------------------------------------------------------------
+// 4) Query DDU consumption — daily trend, last 30d
+// -----------------------------------------------------------------------------
+timeseries
+    ddu = sum(dt.billing.queries_ddu),
+    from: now() - 30d,
+    interval: 1d
+| fieldsAdd total_ddu = arraySum(ddu)
+
+
+// -----------------------------------------------------------------------------
+// 5) Query volume per table / bucket — last 24h
+//    Attributes consumption to logs vs spans vs metrics buckets.
+// -----------------------------------------------------------------------------
+fetch dt.system.query_executions, from: now() - 24h
+| summarize
+    queries = count(),
+    scanned_gb = sum(scanned_bytes) / 1024 / 1024 / 1024,
+    by: {bucket, table}
+| sort scanned_gb desc
+
+
+// -----------------------------------------------------------------------------
+// 6) Slow queries — duration over 10s, last 24h
+// -----------------------------------------------------------------------------
+fetch dt.system.query_executions, from: now() - 24h
+| filter execution_duration_ms > 10000
+| fields timestamp, user.email, execution_duration_ms,
+         scanned_bytes, scanned_records, query_string
+| sort execution_duration_ms desc
+| limit 50

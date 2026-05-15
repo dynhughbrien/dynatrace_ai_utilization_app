@@ -1,0 +1,110 @@
+// =============================================================================
+// TRACES / SPANS — Calls to any AI Platform (cloud or on-prem)
+// AI spans are identified by span attributes containing the `genai_` prefix.
+// =============================================================================
+
+// -----------------------------------------------------------------------------
+// 1) All AI spans — any genai_* attribute, last 1h
+// -----------------------------------------------------------------------------
+fetch spans, from: now() - 1h
+| filter isNotNull(genai_system)
+    or isNotNull(genai_request_model)
+    or isNotNull(genai_response_model)
+    or isNotNull(genai_operation_name)
+    or isNotNull(genai_provider)
+| fields start_time, duration, service.name, span.name, span.status_code,
+         genai_system, genai_provider, genai_request_model, genai_operation_name,
+         genai_usage_input_tokens, genai_usage_output_tokens
+| sort start_time desc
+| limit 200
+
+
+// -----------------------------------------------------------------------------
+// 2) Span volume per minute — by AI provider
+// -----------------------------------------------------------------------------
+fetch spans, from: now() - 24h
+| filter isNotNull(genai_system) or isNotNull(genai_provider)
+| makeTimeseries
+    spans = count(),
+    interval: 1m,
+    by: {provider = coalesce(genai_system, genai_provider, "unknown")}
+
+
+// -----------------------------------------------------------------------------
+// 3) Latency + error rate — per provider + model, last 6h
+// -----------------------------------------------------------------------------
+fetch spans, from: now() - 6h
+| filter isNotNull(genai_request_model) or isNotNull(genai_system)
+| fieldsAdd
+    provider = coalesce(genai_system, genai_provider, "unknown"),
+    model    = coalesce(genai_request_model, genai_response_model, "unknown")
+| summarize
+    requests = count(),
+    errors   = countIf(span.status_code == "ERROR"),
+    p50_ms   = percentile(duration / 1000000, 50),
+    p95_ms   = percentile(duration / 1000000, 95),
+    p99_ms   = percentile(duration / 1000000, 99),
+    by: {service.name, provider, model}
+| fieldsAdd error_rate_pct = (errors * 100.0) / requests
+| sort requests desc
+| limit 50
+
+
+// -----------------------------------------------------------------------------
+// 4) Token usage from spans — input/output tokens per model
+//    Convention: genai_usage_input_tokens / genai_usage_output_tokens
+// -----------------------------------------------------------------------------
+fetch spans, from: now() - 24h
+| filter isNotNull(genai_usage_input_tokens)
+    or isNotNull(genai_usage_output_tokens)
+| fieldsAdd
+    in_tokens  = toLong(coalesce(genai_usage_input_tokens, 0)),
+    out_tokens = toLong(coalesce(genai_usage_output_tokens, 0)),
+    provider   = coalesce(genai_system, genai_provider, "unknown"),
+    model      = coalesce(genai_request_model, "unknown")
+| summarize
+    calls = count(),
+    total_in_tokens  = sum(in_tokens),
+    total_out_tokens = sum(out_tokens),
+    avg_in_tokens    = avg(in_tokens),
+    avg_out_tokens   = avg(out_tokens),
+    by: {service.name, provider, model}
+| sort total_out_tokens desc
+| limit 50
+
+
+// -----------------------------------------------------------------------------
+// 5) Provider-specific span detection by URL / host — backup when no genai_*
+// -----------------------------------------------------------------------------
+fetch spans, from: now() - 24h
+| fieldsAdd target = lower(coalesce(http.url, server.address, db.system, span.name, ""))
+| filter contains(target, "bedrock")
+    or contains(target, "openai.azure.com")
+    or contains(target, "openai.com")
+    or contains(target, "aiplatform.googleapis.com")
+    or contains(target, "anthropic")
+    or contains(target, "ollama")
+| fieldsAdd provider = if(contains(target, "bedrock"), "AWS Bedrock",
+                       else: if(contains(target, "azure"), "Azure OpenAI",
+                       else: if(contains(target, "aiplatform"), "Vertex AI",
+                       else: if(contains(target, "anthropic"), "Anthropic",
+                       else: if(contains(target, "ollama"), "Ollama (on-prem)",
+                       else: "Other")))))
+| summarize
+    calls = count(),
+    p95_ms = percentile(duration / 1000000, 95),
+    by: {service.name, provider}
+| sort calls desc
+| limit 50
+
+
+// -----------------------------------------------------------------------------
+// 6) Failed AI calls with exception details — last 6h
+// -----------------------------------------------------------------------------
+fetch spans, from: now() - 6h
+| filter isNotNull(genai_system) or isNotNull(genai_request_model)
+| filter span.status_code == "ERROR"
+| fields start_time, service.name, span.name, genai_request_model,
+         exception.type, exception.message, duration
+| sort start_time desc
+| limit 100

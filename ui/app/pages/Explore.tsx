@@ -15,9 +15,9 @@ import Colors from "@dynatrace/strato-design-tokens/colors";
 import { CriticalIcon } from "@dynatrace/strato-icons";
 import { useDql } from "@dynatrace-sdk/react-hooks";
 
-export const Data = () => {
+export const Explore = () => {
   const initialQuery =
-    "fetch logs \n| summarize count(), by:{bin(timestamp, 1m)}";
+    "fetch logs, from: now() - 1h\n| filter isNotNull(genai_model) or isNotNull(genai_provider)\n| summarize count(), by:{bin(timestamp, 1m)}";
 
   const [editorQueryString, setEditorQueryString] =
     useState<string>(initialQuery);
@@ -58,13 +58,13 @@ export const Data = () => {
           height={150}
           style={{ paddingBottom: 32 }}
         ></img>
-        <Heading level={2}>
-          Explore the data in your environment by using the Dynatrace Query
-          Language
-        </Heading>
+        <Heading level={2}>Explore AI signals with DQL</Heading>
       </Flex>
       <Flex flexDirection="column" padding={32}>
-        <Paragraph>Use a query which has time series data:</Paragraph>
+        <Paragraph>
+          Ad-hoc DQL playground. Edit the query and run it against Grail — useful for verifying which AI
+          signals are flowing on this tenant before reading them back into the dashboard.
+        </Paragraph>
         <DQLEditor
           value={queryString}
           onChange={(event) => setEditorQueryString(event)}

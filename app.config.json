@@ -1,14 +1,16 @@
 {
   "$schema": "./.dt-app/app.config.schema.json",
-  "environmentUrl": "https://uim8926h.sprint.apps.dynatracelabs.com/",
+  "environmentUrl": "https://guu84124.apps.dynatrace.com/",
   "app": {
     "name": "dynatrace_ai_utilization",
     "version": "0.0.0",
     "description": "A starting project with routing, fetching data, and charting",
     "id": "my.dynatrace.ai.utilization",
     "scopes": [
-      { "name": "storage:logs:read", "comment": "default template" },
-      { "name": "storage:buckets:read", "comment": "default template" }
+      { "name": "storage:logs:read", "comment": "AI logs (genai_* attrs, Ollama)" },
+      { "name": "storage:metrics:read", "comment": "Bedrock / Azure OpenAI / Vertex AI metrics" },
+      { "name": "storage:spans:read", "comment": "spans with genai_* attrs" },
+      { "name": "storage:buckets:read", "comment": "bucket enumeration for Grail queries" }
     ]
   }
 }

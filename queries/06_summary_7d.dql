@@ -1,0 +1,76 @@
+// =============================================================================
+// 7-DAY SUMMARY — Compact AI utilization view, all windows = 7d
+// Aggregated view of cloud + on-prem AI activity over a week.
+// =============================================================================
+
+// -----------------------------------------------------------------------------
+// 1) AI-platform metric keys present — last 7d
+// -----------------------------------------------------------------------------
+fetch metric.series, from: now() - 7d
+| filter contains(lower(metric.key), "bedrock")
+    or contains(lower(metric.key), "openai")
+    or contains(lower(metric.key), "vertexai")
+    or contains(lower(metric.key), "aiplatform")
+    or contains(lower(metric.key), "genai")
+    or contains(lower(metric.key), "guardrail")
+| summarize datapoints = count(), by: {metric.key}
+| sort datapoints desc
+| limit 30
+
+
+// -----------------------------------------------------------------------------
+// 2) AI calls by provider + service via URL/host — last 7d
+// -----------------------------------------------------------------------------
+fetch spans, from: now() - 7d
+| fieldsAdd target = lower(coalesce(http.url, server.address, db.system, span.name, ""))
+| filter contains(target, "bedrock")
+    or contains(target, "openai.azure.com")
+    or contains(target, "openai.com")
+    or contains(target, "aiplatform.googleapis.com")
+    or contains(target, "anthropic")
+    or contains(target, "ollama")
+| fieldsAdd provider = if(contains(target, "bedrock"), "AWS Bedrock",
+                       else: if(contains(target, "azure"), "Azure OpenAI",
+                       else: if(contains(target, "aiplatform"), "Vertex AI",
+                       else: if(contains(target, "anthropic"), "Anthropic",
+                       else: if(contains(target, "ollama"), "Ollama (on-prem)",
+                       else: "Other")))))
+| summarize
+    calls = count(),
+    errors = countIf(span.status_code == "ERROR"),
+    p95_ms = percentile(duration / 1000000, 95),
+    by: {service.name, provider}
+| fieldsAdd error_rate_pct = (errors * 100.0) / calls
+| sort calls desc
+| limit 25
+
+
+// -----------------------------------------------------------------------------
+// 3) Count of spans + logs carrying genai_* attributes — last 7d
+// -----------------------------------------------------------------------------
+fetch spans, from: now() - 7d
+| filter isNotNull(genai_system)
+    or isNotNull(genai_request_model)
+    or isNotNull(genai_provider)
+    or isNotNull(genai_operation_name)
+| summarize spans_with_genai = count()
+
+
+// -----------------------------------------------------------------------------
+// 4) Logs with genai_* attributes — last 7d
+// -----------------------------------------------------------------------------
+fetch logs, from: now() - 7d
+| filter isNotNull(genai_system)
+    or isNotNull(genai_request_model)
+    or isNotNull(genai_provider)
+| summarize logs_with_genai = count()
+
+
+// -----------------------------------------------------------------------------
+// 5) Ollama log volume by host — last 7d
+// -----------------------------------------------------------------------------
+fetch logs, from: now() - 7d
+| filter contains(lower(coalesce(k8s.container.name, container.name, process.name, "")), "ollama")
+| summarize records = count(), by: {host.name}
+| sort records desc
+| limit 20

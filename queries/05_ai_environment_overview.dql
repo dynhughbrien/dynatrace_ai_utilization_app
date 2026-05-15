@@ -1,0 +1,108 @@
+// =============================================================================
+// AI ENVIRONMENT OVERVIEW — ADT
+// Consolidated view across cloud AI platforms (Bedrock / Azure OpenAI /
+// Vertex AI) and on-prem LLMs (Ollama). Each section is independently runnable.
+// =============================================================================
+
+// -----------------------------------------------------------------------------
+// 1) AI footprint inventory — which providers/models are active?
+// -----------------------------------------------------------------------------
+fetch spans, from: now() - 24h
+| filter isNotNull(genai_system)
+    or isNotNull(genai_request_model)
+    or isNotNull(genai_provider)
+| summarize
+    services = collectDistinct(service.name),
+    models   = collectDistinct(coalesce(genai_request_model, "unknown")),
+    calls    = count(),
+    by: {provider = coalesce(genai_system, genai_provider, "unknown")}
+| sort calls desc
+
+
+// -----------------------------------------------------------------------------
+// 2) Combined token throughput — cloud + on-prem, per hour
+// -----------------------------------------------------------------------------
+fetch spans, from: now() - 24h
+| filter isNotNull(genai_usage_input_tokens)
+    or isNotNull(genai_usage_output_tokens)
+| fieldsAdd
+    in_t  = toLong(coalesce(genai_usage_input_tokens, 0)),
+    out_t = toLong(coalesce(genai_usage_output_tokens, 0))
+| makeTimeseries
+    input_tokens  = sum(in_t),
+    output_tokens = sum(out_t),
+    interval: 1h,
+    by: {provider = coalesce(genai_system, genai_provider, "unknown")}
+
+
+// -----------------------------------------------------------------------------
+// 3) Guard Rail activity — cloud platforms only, last 24h
+// -----------------------------------------------------------------------------
+fetch metric.series, from: now() - 24h
+| filter contains(lower(metric.key), "guardrail")
+    or contains(lower(metric.key), "content_filter")
+    or contains(lower(metric.key), "intervened")
+| summarize datapoints = count(), by: {metric.key}
+| sort datapoints desc
+
+
+// -----------------------------------------------------------------------------
+// 4) AI signal mix — span count vs log count vs metric series, last 24h
+// -----------------------------------------------------------------------------
+fetch spans, from: now() - 24h
+| filter isNotNull(genai_system) or isNotNull(genai_request_model)
+| fieldsAdd signal = "spans"
+| summarize records = count(), by: {signal}
+| append [
+    fetch logs, from: now() - 24h
+    | filter isNotNull(genai_model) or isNotNull(genai_provider)
+    | fieldsAdd signal = "logs"
+    | summarize records = count(), by: {signal}
+  ]
+| append [
+    fetch metric.series, from: now() - 24h
+    | filter contains(lower(metric.key), "bedrock")
+        or contains(lower(metric.key), "openai")
+        or contains(lower(metric.key), "aiplatform")
+        or contains(lower(metric.key), "genai")
+    | fieldsAdd signal = "metrics"
+    | summarize records = count(), by: {signal}
+  ]
+| sort records desc
+
+
+// -----------------------------------------------------------------------------
+// 5) End-to-end AI health — per service: requests, errors, latency, tokens
+// -----------------------------------------------------------------------------
+fetch spans, from: now() - 1h
+| filter isNotNull(genai_system) or isNotNull(genai_request_model)
+| fieldsAdd
+    in_t  = toLong(coalesce(genai_usage_input_tokens, 0)),
+    out_t = toLong(coalesce(genai_usage_output_tokens, 0))
+| summarize
+    requests     = count(),
+    errors       = countIf(span.status_code == "ERROR"),
+    p50_ms       = percentile(duration / 1000000, 50),
+    p95_ms       = percentile(duration / 1000000, 95),
+    total_in_t   = sum(in_t),
+    total_out_t  = sum(out_t),
+    by: {service.name,
+         provider = coalesce(genai_system, genai_provider, "unknown")}
+| fieldsAdd error_rate_pct = (errors * 100.0) / requests
+| sort requests desc
+
+
+// -----------------------------------------------------------------------------
+// 6) DAVIS problems impacting AI services — last 7d
+// -----------------------------------------------------------------------------
+fetch dt.davis.problems, from: now() - 7d
+| filter contains(lower(display_id), "ai")
+    or contains(lower(entity_tags), "ai")
+    or contains(lower(entity_tags), "llm")
+    or contains(lower(entity_tags), "genai")
+    or contains(lower(entity_tags), "ollama")
+    or contains(lower(entity_tags), "bedrock")
+| fields event.start, event.end, display_id, event.name,
+         root_cause_entity_name, severity_level, affected_entity_types
+| sort event.start desc
+| limit 50
