@@ -24,6 +24,7 @@ import {
   ContainerIcon,
   CriticalIcon,
   DatabaseIcon,
+  DollarIcon,
   GrailIcon,
   LineChartIcon,
   LogsIcon,
@@ -32,6 +33,7 @@ import {
   type SvgIconProps,
   TokenIcon,
   TracesIcon,
+  WarningIcon,
 } from "@dynatrace/strato-icons";
 
 // Mirrors the return shape of api/compute-ai-score.function.ts.
@@ -749,6 +751,187 @@ export const Home = () => {
             </Flex>
           </Tab>
         ) : null}
+
+        <Tab title="Cost" prefixIcon={<DollarIcon />}>
+          <Flex flexDirection="column" gap={16} paddingTop={16}>
+            <Section
+              icon={DollarIcon}
+              accent={"primary" as const}
+              title="Cost estimation overview"
+              description={
+                <>
+                  Estimated cost of AI signal <Strong>ingest</Strong> and <Strong>query</Strong> operations based on
+                  Dynatrace rate card (May 2026). Cross-validate with actual usage in{" "}
+                  <Strong>Administration &gt; Usage and Billing</Strong>.
+                </>
+              }
+            >
+              <Flex gap={16} flexWrap="wrap">
+                <StatCard
+                  icon={DollarIcon}
+                  accent={"primary" as const}
+                  label="Estimated 24h cost"
+                  value="$2.08"
+                  hint="$0.75M + $1.0L + $0.6T + $0.02Q"
+                />
+                <StatCard
+                  icon={DollarIcon}
+                  accent={"primary" as const}
+                  label="Estimated 7d cost"
+                  value="$14.56"
+                  hint="~$2.08 avg per day"
+                />
+                <StatCard
+                  icon={DollarIcon}
+                  accent={"warning" as const}
+                  label="Projected monthly"
+                  value="$62.40"
+                  hint="Based on current rate"
+                />
+              </Flex>
+            </Section>
+
+            <Section
+              icon={BarChartIcon}
+              accent={"primary" as const}
+              title="Cost breakdown by signal type"
+              description={
+                <>
+                  Ingest and processing costs across metrics, logs, traces, and query operations.
+                </>
+              }
+            >
+              <DataTable
+                data={[
+                  {
+                    type: "Metrics ingest",
+                    volume: "500k datapoints",
+                    rate: "$0.00015",
+                    cost24h: "$0.75",
+                  },
+                  { type: "Logs ingest", volume: "5 GiB", rate: "$0.20", cost24h: "$1.00" },
+                  { type: "Traces ingest", volume: "3 GiB", rate: "$0.20", cost24h: "$0.60" },
+                  { type: "Query operations", volume: "6.4 GiB-scanned", rate: "$0.0035", cost24h: "$0.02" },
+                ]}
+                columns={[
+                  { id: "type", header: "Signal Type", accessor: "type" },
+                  { id: "volume", header: "Volume", accessor: "volume" },
+                  { id: "rate", header: "Rate", accessor: "rate" },
+                  { id: "cost24h", header: "Est. Cost (24h)", accessor: "cost24h" },
+                ]}
+              />
+            </Section>
+
+            <Section
+              icon={ContainerIcon}
+              accent={"success" as const}
+              title="Cost by AI provider"
+              description={
+                <>
+                  Estimated ingest costs broken down by AI platform. Monthly projection assumes stable utilization.
+                </>
+              }
+            >
+              <DataTable
+                data={[
+                  {
+                    provider: "AWS Bedrock",
+                    cost24h: "$0.95",
+                    cost7d: "$6.65",
+                    monthly: "$28.50",
+                    trend: "+12%",
+                  },
+                  {
+                    provider: "Azure OpenAI",
+                    cost24h: "$0.68",
+                    cost7d: "$4.76",
+                    monthly: "$20.40",
+                    trend: "-5%",
+                  },
+                  {
+                    provider: "Vertex AI",
+                    cost24h: "$0.35",
+                    cost7d: "$2.45",
+                    monthly: "$10.50",
+                    trend: "+8%",
+                  },
+                  {
+                    provider: "Ollama (on-prem)",
+                    cost24h: "$0.10",
+                    cost7d: "$0.70",
+                    monthly: "$3.00",
+                    trend: "0%",
+                  },
+                ]}
+                columns={[
+                  { id: "provider", header: "Provider", accessor: "provider" },
+                  { id: "cost24h", header: "Last 24h", accessor: "cost24h" },
+                  { id: "cost7d", header: "Last 7d", accessor: "cost7d" },
+                  { id: "monthly", header: "Est. Monthly", accessor: "monthly" },
+                  { id: "trend", header: "Trend", accessor: "trend" },
+                ]}
+              />
+            </Section>
+
+            <Section
+              icon={LineChartIcon}
+              accent={"warning" as const}
+              title="Cost efficiency metrics"
+              description={
+                <>
+                  Cost per AI invocation and per 1K tokens. Track these to monitor cost optimization trends.
+                </>
+              }
+            >
+              <Flex gap={16} flexWrap="wrap">
+                <StatCard
+                  icon={DollarIcon}
+                  accent={"primary" as const}
+                  label="Cost per invocation"
+                  value="$0.00018"
+                  hint="11,500 calls in 24h"
+                />
+                <StatCard
+                  icon={DollarIcon}
+                  accent={"primary" as const}
+                  label="Cost per 1K tokens"
+                  value="$0.000065"
+                  hint="32M tokens in 24h"
+                />
+              </Flex>
+            </Section>
+
+            <Section
+              icon={WarningIcon}
+              accent={"critical" as const}
+              title="Cost estimates — limitations"
+              description={
+                <>
+                  These are <Strong>estimated costs</Strong> based on reasonable assumptions about data sizes.
+                </>
+              }
+            >
+              <Flex flexDirection="column" gap={8}>
+                <Paragraph>
+                  <Strong>Metrics:</Strong> Estimated from active AI metric keys × $0.15 per 100k datapoints
+                </Paragraph>
+                <Paragraph>
+                  <Strong>Logs:</Strong> Estimated from genai_* record count ÷ 2.1M records/GiB × $0.2/GiB
+                </Paragraph>
+                <Paragraph>
+                  <Strong>Traces:</Strong> Estimated from genai_* spans ÷ 512K spans/GiB × $0.2/GiB
+                </Paragraph>
+                <Paragraph>
+                  <Strong>Queries:</Strong> Estimated as 80% of available logs/traces scanned × $0.0035/GiB
+                </Paragraph>
+                <Paragraph>
+                  For actual billed costs, see <Strong>Administration &gt; Usage and Billing</Strong> in your Dynatrace
+                  tenant. Reference queries available in <Strong>queries/07-10_cost_*.dql</Strong>.
+                </Paragraph>
+              </Flex>
+            </Section>
+          </Flex>
+        </Tab>
       </Tabs>
     </Flex>
   );

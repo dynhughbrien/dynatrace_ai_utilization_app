@@ -4,8 +4,20 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project intent
 
-A **Dynatrace AppEngine** app that surfaces **AI utilization** on a tenant: presence and volume of AI signals across **Metrics, Logs, and Traces**, rolled up into an overall score (1–100) weighted by signal type. Secondary scores under consideration: token-utilization (cost proxy), unique-user count, and a guardrail-driven risk score.
+A **Dynatrace AppEngine** app that surfaces **AI utilization** on a tenant: presence and volume of AI signals across **Metrics, Logs, and Traces**, rolled up into an overall score (1–100) weighted by signal type. 
 
+Secondary scores under consideration: token-utilization (cost proxy), unique-user count, and a guardrail-driven risk score.
+
+Add a feature that supports Cost Utilization for a typical enviornment based upon the Cost of Management by Dynatrace. 
+The cost of ingest and query of Dynatrace Data.
+
+The retail rate card is : https://www.dynatrace.com/pricing/rate-card/
+See the rate cards : [Rate Card CSV](./dynatrace_rate_card.csv)
+See the rate cards : [Rate Card MD](./dynatrace_rate_card.md)
+
+Create DQL that will track Ingest and Query rates to compute cost. 
+
+## Dynatrace AppEngine Application Initialization
 The repo was bootstrapped with the `dt-app` toolkit; the React/TS UI under `ui/` is the deliverable. The `queries/` directory holds reference DQL — these are the source of truth for what counts as an AI signal and should be ported into the UI via `useDql` rather than treated as a separate Python pipeline.
 
 
@@ -58,7 +70,7 @@ These define what the app counts as "AI utilization." They drive every query in 
 Reference: <https://opentelemetry.io/docs/specs/semconv/gen-ai/>
 
 ## DQL reference queries
-These were previously generated Queries that that was the base knowledge of 
+These were previously generated Queries that that was the base knowledge of the application
 
 `queries/*.dql` are reference snippets, not an executable pipeline. Each file uses `// N) Title` section banners and covers one signal source:
 
@@ -79,6 +91,8 @@ When wiring a query into the UI, port the DQL text into a `useDql({ query: ... }
 - Don't add Python runners, `tenants.json`, or `results/` plumbing — those belonged to a prior CLI-based version of this project and are not part of the AppEngine app. If you find references to them, treat them as stale.
 - Don't commit specific customer tenant IDs into source. `app.config.json`'s `environmentUrl` is the one allowed place for an environment URL, since it's a dev-time deploy target.
 - Before generating new DQL, load the `dynatrace:dt-dql-essentials` skill (it's listed in the skills inventory) to avoid syntax pitfalls.
+
+
 
 
 ## Other Areas of Interest 

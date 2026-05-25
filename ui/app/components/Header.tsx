@@ -10,9 +10,6 @@ export const Header = () => {
         <AppHeader.NavigationItem as={Link} to="/explore">
           Explore signals
         </AppHeader.NavigationItem>
-        <AppHeader.NavigationItem as={Link} to="/cost">
-          Cost utilization
-        </AppHeader.NavigationItem>
       </AppHeader.Navigation>
     </AppHeader>
   );
