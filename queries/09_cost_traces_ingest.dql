@@ -1,0 +1,133 @@
+// =============================================================================
+// COST — Traces Ingest & Processing
+// Calculates cost of AI-related distributed traces ingest based on Dynatrace rate card.
+// Rates:
+//   - Ingest & Process: $0.2 per GiB
+//   - Query: $0.0035 per GiB-scanned
+//   - Retain: $0.0007 per GiB-day
+// Scope: per-tenant — filters for genai_* span attributes per OTel GenAI semconv.
+// =============================================================================
+
+// Rate card reference (May 2026):
+// Traces – Ingest & Process: $0.2 per GiB
+// Traces – Query: $0.0035 per GiB-scanned
+// Traces – Retain: $0.0007 per GiB-day
+
+
+// -----------------------------------------------------------------------------
+// 1) AI traces — hourly ingest volume and cost estimation
+// Last 24h breakdown by trace source (service/operation)
+// Estimates volume from span count; actual ingested volume available
+// via Dynatrace storage/usage dashboards
+// Estimate: ~2 KB per span on average (includes attributes, status, duration, etc)
+// Note: Validate that span.db.system, span.http.url match known AI provider URLs/hosts
+// before counting as AI signal (per CLAUDE.md span filtering nuance)
+// -----------------------------------------------------------------------------
+fetch spans, from: now() - 24h
+| filter exists(genai_operation_name)
+    or exists(genai_model)
+    or exists(genai_request_model)
+    or (span.http.url != null and (
+        contains(lower(span.http.url), "bedrock")
+        or contains(lower(span.http.url), "openai")
+        or contains(lower(span.http.url), "vertex")
+        or contains(lower(span.http.url), "api.anthropic.com")
+        or contains(lower(span.http.url), "api.together.ai")
+    ))
+| makeTimeseries {
+    span_count = count()
+}, interval: 1h
+| fieldsAdd
+    estimated_gib_per_hour = span_count * 2048 / (1024 * 1024 * 1024),
+    ingest_cost_per_hour = (span_count * 2048 / (1024 * 1024 * 1024)) * 0.2
+| fieldsAdd
+    total_spans_24h = arraySum(span_count),
+    total_gib_24h = arraySum(estimated_gib_per_hour),
+    total_ingest_cost_24h = arraySum(ingest_cost_per_hour)
+
+
+// -----------------------------------------------------------------------------
+// 2) AI traces breakdown by service/operation — 7-day aggregation
+// Identifies which services are generating AI trace volume
+// Useful for cost allocation across teams/applications
+// Filters for known AI provider destinations to avoid false positives
+// from custom instrumentation leaking genai_* attributes
+// -----------------------------------------------------------------------------
+fetch spans, from: now() - 7d
+| filter exists(genai_operation_name)
+    or exists(genai_model)
+    or exists(genai_request_model)
+| filter (span.http.url != null and (
+    contains(lower(span.http.url), "bedrock")
+    or contains(lower(span.http.url), "openai")
+    or contains(lower(span.http.url), "vertex")
+    or contains(lower(span.http.url), "api.anthropic.com")
+    or contains(lower(span.http.url), "api.together.ai")
+))
+  or span.db.system != null
+| makeTimeseries {
+    span_count = count()
+}, by: {
+    service = service.name,
+    operation = span.name,
+    ai_provider = if(contains(lower(span.http.url), "bedrock"), "AWS Bedrock",
+                 else: if(contains(lower(span.http.url), "openai"), "Azure OpenAI",
+                 else: if(contains(lower(span.http.url), "vertex"), "Vertex AI",
+                 else: if(contains(lower(span.http.url), "anthropic"), "Anthropic Claude",
+                 else: "Other"))))
+}, interval: 1d
+| fieldsAdd
+    total_spans_7d = arraySum(span_count),
+    estimated_gib_7d = arraySum(span_count * 2048 / (1024 * 1024 * 1024)),
+    ingest_cost_7d = arraySum((span_count * 2048 / (1024 * 1024 * 1024)) * 0.2)
+| sort ingest_cost_7d desc
+| limit 30
+
+
+// -----------------------------------------------------------------------------
+// 3) AI trace query cost estimation (last 24h)
+// Estimates scanning/query costs for analyzing AI traces
+// Query rate: $0.0035 per GiB-scanned
+// Assumption: typical query scans 60% of available trace data
+// Use dt.system.query_executions for actual query volume
+// Note: This is a cost estimate; actual query costs depend on user behavior
+// -----------------------------------------------------------------------------
+fetch spans, from: now() - 24h
+| filter exists(genai_operation_name)
+    or exists(genai_model)
+    or exists(genai_request_model)
+| summarize
+    total_spans = count(),
+    min_timestamp = min(timestamp),
+    max_timestamp = max(timestamp)
+| fieldsAdd
+    estimated_total_gib = total_spans * 2048 / (1024 * 1024 * 1024),
+    avg_query_scan_percentage = 0.6,
+    estimated_gib_scanned_per_query = estimated_total_gib * avg_query_scan_percentage,
+    cost_per_query = estimated_gib_scanned_per_query * 0.0035
+
+
+// -----------------------------------------------------------------------------
+// 4) AI provider distribution — cost breakdown by provider
+// 7-day view showing which AI providers drive highest trace costs
+// Helps with cost control and provider optimization decisions
+// QA: May include false positives if custom instrumentation leaks genai_*
+// to non-AI services — cross-check span URLs as shown in query 2
+// -----------------------------------------------------------------------------
+fetch spans, from: now() - 7d
+| filter exists(genai_operation_name)
+    or exists(genai_model)
+| fieldsAdd
+    provider = if(exists(genai_model) and contains(lower(genai_model), "claude"), "Anthropic",
+             else: if(span.http.url != null and contains(lower(span.http.url), "bedrock"), "AWS Bedrock",
+             else: if(span.http.url != null and contains(lower(span.http.url), "openai"), "Azure OpenAI",
+             else: if(span.http.url != null and contains(lower(span.http.url), "vertex"), "Vertex AI",
+             else: "Unknown"))))
+| makeTimeseries {
+    span_count = count()
+}, by: {provider}, interval: 1d
+| fieldsAdd
+    total_spans = arraySum(span_count),
+    estimated_gib = arraySum(span_count * 2048 / (1024 * 1024 * 1024)),
+    ingest_cost = arraySum((span_count * 2048 / (1024 * 1024 * 1024)) * 0.2)
+| sort ingest_cost desc

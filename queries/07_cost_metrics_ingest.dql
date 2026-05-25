@@ -1,0 +1,73 @@
+// =============================================================================
+// COST — Metrics Ingest & Processing
+// Calculates cost of AI platform metrics ingest based on Dynatrace rate card.
+// Rate: $0.15 per 100k datapoints. Metrics Query is included in Ingest cost.
+// Scope: per-tenant — run against each Dynatrace tenant.
+// =============================================================================
+
+// Rate card reference (May 2026):
+// Metrics - Ingest & Process: $0.15 per 100k datapoints
+// Metrics - Query: Included in Ingest & Process (no additional cost)
+
+
+// -----------------------------------------------------------------------------
+// 1) AI Platform metrics — hourly ingest volume and cost estimation
+// Last 24h breakdown by provider, showing datapoints per hour
+// Note: Estimates datapoint count from series count; actual count is available
+// in Dynatrace usage dashboards via dt.system.metrics.ingest_events
+// -----------------------------------------------------------------------------
+timeseries {
+    bedrock_datapoints = sum(aws.bedrock.invocations, aws.bedrock.input_tokens, aws.bedrock.output_tokens, aws.bedrock.guardrails.invocations_intervened, aws.bedrock.guardrails.text_units_intervened),
+    openai_datapoints = sum(azure.cognitive.openai.requests, azure.cognitive.openai.prompt_tokens, azure.cognitive.openai.completion_tokens, azure.cognitive.openai.total_tokens, azure.cognitive.openai.content_filtered_requests),
+    vertex_datapoints = sum(`cloud.googleapis.com/aiplatform.googleapis.com/prediction/online/prediction_count`, `cloud.googleapis.com/aiplatform.googleapis.com/publisher/online_serving/character_count`, `cloud.googleapis.com/aiplatform.googleapis.com/publisher/online_serving/response_count`)
+}, from: now() - 24h, interval: 1h
+| fieldsAdd
+    bedrock_cost_per_hour = bedrock_datapoints * (0.15 / 100000),
+    openai_cost_per_hour = openai_datapoints * (0.15 / 100000),
+    vertex_cost_per_hour = vertex_datapoints * (0.15 / 100000),
+    total_datapoints = bedrock_datapoints + openai_datapoints + vertex_datapoints,
+    total_cost_per_hour = (bedrock_datapoints + openai_datapoints + vertex_datapoints) * (0.15 / 100000)
+| fieldsAdd
+    total_datapoints_24h = arraySum(total_datapoints),
+    total_cost_24h = arraySum(total_cost_per_hour)
+
+
+// -----------------------------------------------------------------------------
+// 2) Breakdown by AI provider — 7-day aggregation
+// Estimates cumulative cost for metrics ingest across all AI platforms
+// Use for cost trending and budget forecasting
+// -----------------------------------------------------------------------------
+timeseries {
+    bedrock_dps = sum(aws.bedrock.invocations, aws.bedrock.input_tokens, aws.bedrock.output_tokens, aws.bedrock.guardrails.invocations_intervened, aws.bedrock.guardrails.text_units_intervened),
+    openai_dps = sum(azure.cognitive.openai.requests, azure.cognitive.openai.prompt_tokens, azure.cognitive.openai.completion_tokens, azure.cognitive.openai.total_tokens, azure.cognitive.openai.content_filtered_requests),
+    vertex_dps = sum(`cloud.googleapis.com/aiplatform.googleapis.com/prediction/online/prediction_count`, `cloud.googleapis.com/aiplatform.googleapis.com/publisher/online_serving/character_count`, `cloud.googleapis.com/aiplatform.googleapis.com/publisher/online_serving/response_count`)
+}, from: now() - 7d, interval: 1d
+| fieldsAdd
+    bedrock_cost = arraySum(bedrock_dps) * (0.15 / 100000),
+    openai_cost = arraySum(openai_dps) * (0.15 / 100000),
+    vertex_cost = arraySum(vertex_dps) * (0.15 / 100000),
+    total_datapoints_7d = arraySum(bedrock_dps + openai_dps + vertex_dps),
+    total_cost_7d = arraySum((bedrock_dps + openai_dps + vertex_dps) * (0.15 / 100000))
+| fields bedrock_cost, openai_cost, vertex_cost, total_cost_7d
+
+
+// -----------------------------------------------------------------------------
+// 3) Metrics cost per model/service
+// Breakdown by specific model/deployment for cost allocation
+// Useful for chargeback to internal teams
+// -----------------------------------------------------------------------------
+timeseries {
+    bedrock = sum(aws.bedrock.invocations),
+    openai_reqs = sum(azure.cognitive.openai.requests),
+    vertex = sum(`cloud.googleapis.com/aiplatform.googleapis.com/prediction/online/prediction_count`)
+}, by: {
+    model_id = aws.bedrock.model_id,
+    openai_deployment = azure.cognitive.openai.deployment_id,
+    vertex_model = `cloud.googleapis.com/aiplatform.googleapis.com/model_id`
+}, from: now() - 7d, interval: 1d
+| fieldsAdd
+    model = coalesce(model_id, openai_deployment, vertex_model, "unknown"),
+    total_calls_7d = arraySum(bedrock + openai_reqs + vertex),
+    estimated_cost_7d = arraySum((bedrock + openai_reqs + vertex) * (0.15 / 100000))
+| sort estimated_cost_7d desc
+| limit 50

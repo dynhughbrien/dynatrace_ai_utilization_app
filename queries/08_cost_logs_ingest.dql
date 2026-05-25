@@ -1,0 +1,107 @@
+// =============================================================================
+// COST — Logs Ingest & Processing
+// Calculates cost of AI-related logs ingest based on Dynatrace rate card.
+// Rates:
+//   - Ingest & Process: $0.2 per GiB
+//   - Query: $0.0035 per GiB-scanned
+//   - Retain: $0.0007 per GiB-day (or $0.02 per GiB-day with included queries)
+// Scope: per-tenant — filters for genai_* attributes and ollama logs.
+// =============================================================================
+
+// Rate card reference (May 2026):
+// Log Management & Analytics - Ingest & Process: $0.2 per GiB
+// Log Management & Analytics - Query: $0.0035 per GiB-scanned
+// Log Management & Analytics - Retain: $0.0007 per GiB-day (or $0.02 with included queries)
+
+
+// -----------------------------------------------------------------------------
+// 1) AI-related logs — hourly ingest volume and cost estimation
+// Last 24h breakdown by log source, estimated GiB per hour
+// Assumes average log record size and estimates volume from record count
+// Note: Actual ingested volume available via Dynatrace storage/usage dashboards
+// Estimate: ~500 bytes per log record on average
+// -----------------------------------------------------------------------------
+fetch logs, from: now() - 24h
+| filter matchesValue(dt.tags, "genai*")
+    or contains(lower(content), "ollama")
+    or contains(lower(host.name), "ollama")
+    or exists(genai_operation_name)
+| makeTimeseries {
+    log_count = count()
+}, interval: 1h
+| fieldsAdd
+    estimated_gib_per_hour = log_count * 500 / (1024 * 1024 * 1024),
+    ingest_cost_per_hour = (log_count * 500 / (1024 * 1024 * 1024)) * 0.2
+| fieldsAdd
+    total_logs_24h = arraySum(log_count),
+    total_gib_24h = arraySum(estimated_gib_per_hour),
+    total_ingest_cost_24h = arraySum(ingest_cost_per_hour)
+
+
+// -----------------------------------------------------------------------------
+// 2) AI logs cost breakdown by source/application — 7-day aggregation
+// Identifies where AI signal logs are coming from (Ollama, OTel instrumented apps, etc)
+// Useful for understanding which applications drive log ingest costs
+// -----------------------------------------------------------------------------
+fetch logs, from: now() - 7d
+| filter matchesValue(dt.tags, "genai*")
+    or contains(lower(content), "ollama")
+    or contains(lower(host.name), "ollama")
+    or exists(genai_operation_name)
+| makeTimeseries {
+    log_count = count()
+}, by: {
+    host = host.name,
+    service = service.name,
+    source = k8s.namespace.name
+}, interval: 1d
+| fieldsAdd
+    total_logs = arraySum(log_count),
+    estimated_gib_7d = arraySum(log_count * 500 / (1024 * 1024 * 1024)),
+    ingest_cost_7d = arraySum((log_count * 500 / (1024 * 1024 * 1024)) * 0.2)
+| sort ingest_cost_7d desc
+| limit 30
+
+
+// -----------------------------------------------------------------------------
+// 3) AI logs — query cost estimation (last 24h)
+// Estimates scanning costs based on logs queried against these records
+// Note: Query cost depends on actual GiB-scanned; this estimates based on retention
+// Use dt.system.query_executions for actual query volume when available
+// Query rate: $0.0035 per GiB-scanned
+// Assumption: average query scans 80% of available data
+// -----------------------------------------------------------------------------
+fetch logs, from: now() - 24h
+| filter matchesValue(dt.tags, "genai*")
+    or contains(lower(content), "ollama")
+    or contains(lower(host.name), "ollama")
+    or exists(genai_operation_name)
+| summarize
+    total_records = count(),
+    min_timestamp = min(timestamp),
+    max_timestamp = max(timestamp)
+| fieldsAdd
+    estimated_total_gib = total_records * 500 / (1024 * 1024 * 1024),
+    avg_query_scan_percentage = 0.8,
+    estimated_gib_scanned_per_query = estimated_total_gib * avg_query_scan_percentage,
+    cost_per_query = estimated_gib_scanned_per_query * 0.0035
+
+
+// -----------------------------------------------------------------------------
+// 4) Ollama-specific logs cost
+// Tracks on-premises Ollama deployments separately for cost reporting
+// Useful if Ollama is a dedicated cost center
+// -----------------------------------------------------------------------------
+fetch logs, from: now() - 7d
+| filter contains(lower(host.name), "ollama")
+    or contains(lower(service.name), "ollama")
+    or contains(lower(content), "ollama")
+| makeTimeseries {
+    ollama_logs = count()
+}, by: {
+    host = host.name
+}, interval: 1d
+| fieldsAdd
+    daily_gib = arraySum(ollama_logs * 500 / (1024 * 1024 * 1024)),
+    daily_ingest_cost = arraySum((ollama_logs * 500 / (1024 * 1024 * 1024)) * 0.2)
+| sort daily_ingest_cost desc
