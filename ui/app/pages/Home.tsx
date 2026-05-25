@@ -24,7 +24,6 @@ import {
   ContainerIcon,
   CriticalIcon,
   DatabaseIcon,
-  DollarIcon,
   GrailIcon,
   LineChartIcon,
   LogsIcon,
@@ -316,6 +315,12 @@ const StatusChip = ({ value }: { value: string }) => {
 };
 
 const numberFormat = new Intl.NumberFormat("en-US");
+const currencyFormat = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
 
 export const Home = () => {
   const [timeframe, setTimeframe] = useState<Timeframe>("24h");
@@ -789,10 +794,10 @@ fetch metric.series, from: now() - 24h
           </Tab>
         ) : null}
 
-        <Tab title="Cost" prefixIcon={<DollarIcon />}>
+        <Tab title="Cost" prefixIcon={<TokenIcon />}>
           <Flex flexDirection="column" gap={16} paddingTop={16}>
             <Section
-              icon={DollarIcon}
+              icon={TokenIcon}
               accent={"primary" as const}
               title="Cost estimation overview"
               description={
@@ -804,7 +809,7 @@ fetch metric.series, from: now() - 24h
             >
               <Flex gap={16} flexWrap="wrap">
                 <StatCard
-                  icon={DollarIcon}
+                  icon={TokenIcon}
                   accent={"primary" as const}
                   label="24h ingest cost"
                   value={
@@ -817,7 +822,7 @@ fetch metric.series, from: now() - 24h
                   hint="Based on actual signal volume"
                 />
                 <StatCard
-                  icon={DollarIcon}
+                  icon={TokenIcon}
                   accent={"primary" as const}
                   label="Estimated monthly"
                   value={
@@ -924,14 +929,14 @@ fetch metric.series, from: now() - 24h
             >
               <Flex gap={16} flexWrap="wrap">
                 <StatCard
-                  icon={DollarIcon}
+                  icon={TokenIcon}
                   accent={"primary" as const}
                   label="Cost per invocation"
                   value="$0.00018"
                   hint="11,500 calls in 24h"
                 />
                 <StatCard
-                  icon={DollarIcon}
+                  icon={TokenIcon}
                   accent={"primary" as const}
                   label="Cost per 1K tokens"
                   value="$0.000065"
