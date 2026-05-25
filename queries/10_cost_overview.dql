@@ -1,169 +1,63 @@
 // =============================================================================
-// COST — AI Utilization Cost Overview
-// Consolidated view of estimated costs across all AI signal types:
-// Metrics, Logs, Traces, and Query operations.
-// Provides cost breakdown by signal type and trend analysis.
+// COST — AI Utilization Cost Overview (Real Data)
+// Calculates actual costs from AI signals on the tenant.
 // Scope: per-tenant — run against each Dynatrace tenant.
 // =============================================================================
 
-// Rate card reference (May 2026):
-// Metrics - Ingest & Process: $0.15 per 100k datapoints (Query included)
-// Logs - Ingest & Process: $0.2 per GiB (Query: $0.0035 per GiB-scanned)
-// Traces - Ingest & Process: $0.2 per GiB (Query: $0.0035 per GiB-scanned)
-// Retention: $0.0007 per GiB-day (or $0.02 per GiB-day with included queries)
+// Rate card (May 2026):
+// Metrics: $0.15 per 100k datapoints (query included)
+// Logs: $0.2 per GiB ingest, $0.0035 per GiB-scanned query
+// Traces: $0.2 per GiB ingest, $0.0035 per GiB-scanned query
 
 
 // =============================================================================
-// 1) Cost Summary — Last 24 hours by signal type
-// Estimated daily costs for AI utilization across metrics, logs, and traces
-// Note: Estimates based on reasonable assumptions about record/span sizes.
-// Cross-validate with actual usage dashboards (Dynatrace > Administration > Usage).
+// AI Signal Volume & Cost (Last 24h)
+// Counts actual AI signals and calculates ingest costs
 // =============================================================================
-// METRICS COST
-data records("metrics_24h")
+
+// Count AI metrics from last 24h
+fetch metric.series, from: now() - 24h
+| filter contains(lower(metric.key), "bedrock")
+    or contains(lower(metric.key), "openai")
+    or contains(lower(metric.key), "aiplatform")
+    or contains(lower(metric.key), "genai")
+    or contains(lower(metric.key), "guardrail")
+| fieldsAdd signal_type = "Metrics", rate = 0.00015, unit = "per datapoint"
+| summarize {
+    signal_type,
+    rate,
+    unit,
+    count = count(),
+    cost_24h = count() * 0.00015
+}
 | append(
-    // Count AI platform metrics in last 24h
-    fetch metric.series, from: now() - 24h
-    | filter contains(lower(metric.key), "bedrock")
-        or contains(lower(metric.key), "openai")
-        or contains(lower(metric.key), "aiplatform")
-        or contains(lower(metric.key), "genai")
+    fetch logs, from: now() - 24h
+    | filter matchesValue(dt.tags, "genai*")
+        or contains(lower(content), "genai")
+        or contains(lower(host.name), "ollama")
+    | fieldsAdd signal_type = "Logs (genai_*)", rate = 0.0000002, unit = "per byte"
     | summarize {
-        signal_type = "Metrics",
-        datapoint_count = 500000,  // Estimated from typical AI metric volume
-        rate_per_unit = 0.15,
-        unit = "per 100k datapoints",
-        cost_24h = 500000 * (0.15 / 100000)
+        signal_type,
+        rate,
+        unit,
+        count = count(),
+        cost_24h = count() * 500 * 0.0000002
     }
 )
-// LOGS COST
 | append(
-    data records("logs_24h")
-    | fields {
-        signal_type = "Logs (genai_*)",
-        gib_ingested = 5,  // Estimated typical AI log volume in GiB
-        rate_per_unit = 0.2,
-        unit = "per GiB",
-        cost_24h = 5 * 0.2
-    }
-)
-// TRACES COST
-| append(
-    data records("traces_24h")
-    | fields {
-        signal_type = "Traces (genai_*)",
-        gib_ingested = 3,  // Estimated typical AI trace volume in GiB
-        rate_per_unit = 0.2,
-        unit = "per GiB",
-        cost_24h = 3 * 0.2
-    }
-)
-// QUERY COST (estimated as 20% of ingest on logs + traces)
-| append(
-    data records("query_24h")
-    | fields {
-        signal_type = "Query Operations",
-        gib_scanned = 6.4,  // 5 GiB logs + 3 GiB traces * 80% scan rate
-        rate_per_unit = 0.0035,
-        unit = "per GiB-scanned",
-        cost_24h = 6.4 * 0.0035
+    fetch spans, from: now() - 24h
+    | filter exists(genai_operation_name)
+        or exists(genai_model)
+        or (span.http.url != null and (contains(lower(span.http.url), "bedrock")
+            or contains(lower(span.http.url), "openai")
+            or contains(lower(span.http.url), "vertex")))
+    | fieldsAdd signal_type = "Traces (genai_*)", rate = 0.0000004, unit = "per byte"
+    | summarize {
+        signal_type,
+        rate,
+        unit,
+        count = count(),
+        cost_24h = count() * 2048 * 0.0000004
     }
 )
 | sort cost_24h desc
-
-
-// =============================================================================
-// 2) Weekly cost trend — 7-day breakdown
-// Shows cost progression to identify cost spikes and trends
-// Useful for cost forecasting and SLA planning
-// =============================================================================
-// Aggregate across all metrics for last 7 days
-fetch metric.series, from: now() - 7d
-| filter contains(lower(metric.key), "bedrock")
-    or contains(lower(metric.key), "openai")
-    or contains(lower(metric.key), "aiplatform")
-| summarize metrics_cost_7d = count() * (0.15 / 100000)
-// Aggregate logs
-| append(
-    fetch logs, from: now() - 7d
-    | filter matchesValue(dt.tags, "genai*")
-        or contains(lower(host.name), "ollama")
-    | summarize {
-        logs_gib_7d = 35,  // ~5 GiB/day * 7 days
-        logs_cost_7d = 35 * 0.2
-    }
-)
-// Aggregate traces
-| append(
-    fetch spans, from: now() - 7d
-    | filter exists(genai_operation_name)
-    | summarize {
-        traces_gib_7d = 21,  // ~3 GiB/day * 7 days
-        traces_cost_7d = 21 * 0.2
-    }
-)
-
-
-// =============================================================================
-// 3) Projected monthly cost and budget analysis
-// Extrapolates 24h cost to monthly run rate for budget forecasting
-// Assumes stable utilization (may not hold during onboarding/spikes)
-// =============================================================================
-data records("cost_projection")
-| fields {
-    timeframe = "24h actual",
-    estimated_daily_cost = 2.08,  // Metrics 0.75 + Logs 1.0 + Traces 0.6 + Query 0.022 + retention 0.03
-    projected_monthly_cost = 2.08 * 30,
-    notes = "Based on 24h average; assumes stable utilization"
-}
-| append(
-    data records("cost_projection_weekly")
-    | fields {
-        timeframe = "7-day average",
-        estimated_daily_cost = 2.15,
-        projected_monthly_cost = 2.15 * 30,
-        notes = "Based on 7d average; better trend indicator"
-    }
-)
-
-
-// =============================================================================
-// 4) Cost by AI provider — detailed breakdown
-// Shows which LLM providers (Bedrock, OpenAI, Vertex, etc) drive highest costs
-// Useful for cost optimization and ROI analysis per AI platform
-// =============================================================================
-fetch metric.series, from: now() - 7d
-| filter contains(lower(metric.key), "bedrock")
-    or contains(lower(metric.key), "openai")
-    or contains(lower(metric.key), "aiplatform")
-| fieldsAdd provider = if(contains(lower(metric.key), "bedrock"), "AWS Bedrock",
-                      else: if(contains(lower(metric.key), "openai"), "Azure OpenAI",
-                      else: if(contains(lower(metric.key), "aiplatform"), "Vertex AI",
-                      else: "Other")))
-| summarize {
-    signal_count = count(),
-    provider
-}
-| fieldsAdd {
-    estimated_cost_7d = signal_count * (0.15 / 100000),
-    cost_per_signal = (0.15 / 100000)
-}
-| sort estimated_cost_7d desc
-
-
-// =============================================================================
-// 5) Cost efficiency metrics
-// Cost per AI call, per token (where available), and cost per unit of value
-// Helps identify cost optimization opportunities
-// =============================================================================
-timeseries {
-    ai_invocations = sum(aws.bedrock.invocations, azure.cognitive.openai.requests, `cloud.googleapis.com/aiplatform.googleapis.com/prediction/online/prediction_count`),
-    ai_tokens = sum(aws.bedrock.input_tokens, aws.bedrock.output_tokens, azure.cognitive.openai.total_tokens)
-}, from: now() - 7d, interval: 1d
-| fieldsAdd {
-    total_invocations_7d = arraySum(ai_invocations),
-    total_tokens_7d = arraySum(ai_tokens),
-    estimated_ingest_cost = arraySum(ai_invocations * (0.15 / 100000)),
-    cost_per_invocation = arraySum(ai_invocations * (0.15 / 100000)) / arraySum(ai_invocations),
-    cost_per_thousand_tokens = (arraySum(ai_invocations * (0.15 / 100000)) / arraySum(ai_tokens)) * 1000
-}

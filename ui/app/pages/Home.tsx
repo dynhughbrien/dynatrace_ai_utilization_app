@@ -11,7 +11,7 @@ import { Chip, ProgressCircle } from "@dynatrace/strato-components/content";
 import { Button } from "@dynatrace/strato-components/buttons";
 import { DataTable } from "@dynatrace/strato-components/tables";
 import { Tab, Tabs } from "@dynatrace/strato-components/navigation";
-import { useAppFunction } from "@dynatrace-sdk/react-hooks";
+import { useAppFunction, useDql } from "@dynatrace-sdk/react-hooks";
 import Colors from "@dynatrace/strato-design-tokens/colors";
 import Borders from "@dynatrace/strato-design-tokens/borders";
 import BoxShadows from "@dynatrace/strato-design-tokens/box-shadows";
@@ -324,6 +324,43 @@ export const Home = () => {
     name: "compute-ai-score",
     data: { timeframe },
   });
+
+  const costQuery = `
+fetch metric.series, from: now() - 24h
+| filter contains(lower(metric.key), "bedrock")
+    or contains(lower(metric.key), "openai")
+    or contains(lower(metric.key), "aiplatform")
+| fieldsAdd signal_type = "Metrics"
+| summarize {
+    signal_type,
+    count = count(),
+    cost_24h = count() * 0.00015
+}
+| append(
+    fetch logs, from: now() - 24h
+    | filter matchesValue(dt.tags, "genai*")
+        or contains(lower(content), "genai")
+    | fieldsAdd signal_type = "Logs"
+    | summarize {
+        signal_type,
+        count = count(),
+        cost_24h = count() * 500 * 0.0000002
+    }
+)
+| append(
+    fetch spans, from: now() - 24h
+    | filter exists(genai_operation_name)
+        or exists(genai_model)
+    | fieldsAdd signal_type = "Traces"
+    | summarize {
+        signal_type,
+        count = count(),
+        cost_24h = count() * 2048 * 0.0000004
+    }
+)
+`;
+
+  const { data: costData } = useDql({ query: costQuery });
 
   const score = data?.score ?? 0;
   const accent = scoreAccent(score);
@@ -760,9 +797,8 @@ export const Home = () => {
               title="Cost estimation overview"
               description={
                 <>
-                  Estimated cost of AI signal <Strong>ingest</Strong> and <Strong>query</Strong> operations based on
-                  Dynatrace rate card (May 2026). Cross-validate with actual usage in{" "}
-                  <Strong>Administration &gt; Usage and Billing</Strong>.
+                  Estimated cost of AI signal <Strong>ingest</Strong> based on actual signals detected on your
+                  tenant. Dynatrace rate card (May 2026).
                 </>
               }
             >
@@ -770,23 +806,29 @@ export const Home = () => {
                 <StatCard
                   icon={DollarIcon}
                   accent={"primary" as const}
-                  label="Estimated 24h cost"
-                  value="$2.08"
-                  hint="$0.75M + $1.0L + $0.6T + $0.02Q"
+                  label="24h ingest cost"
+                  value={
+                    costData && Array.isArray(costData)
+                      ? currencyFormat.format(
+                          (costData as any[])?.reduce((sum: number, row: any) => sum + (row.cost_24h || 0), 0) || 0,
+                        )
+                      : "—"
+                  }
+                  hint="Based on actual signal volume"
                 />
                 <StatCard
                   icon={DollarIcon}
                   accent={"primary" as const}
-                  label="Estimated 7d cost"
-                  value="$14.56"
-                  hint="~$2.08 avg per day"
-                />
-                <StatCard
-                  icon={DollarIcon}
-                  accent={"warning" as const}
-                  label="Projected monthly"
-                  value="$62.40"
-                  hint="Based on current rate"
+                  label="Estimated monthly"
+                  value={
+                    costData && Array.isArray(costData)
+                      ? currencyFormat.format(
+                          ((costData as any[])?.reduce((sum: number, row: any) => sum + (row.cost_24h || 0), 0) ||
+                            0) * 30,
+                        )
+                      : "—"
+                  }
+                  hint="30 × daily average"
                 />
               </Flex>
             </Section>
@@ -794,32 +836,29 @@ export const Home = () => {
             <Section
               icon={BarChartIcon}
               accent={"primary" as const}
-              title="Cost breakdown by signal type"
+              title="Cost by signal type (last 24h)"
               description={
                 <>
-                  Ingest and processing costs across metrics, logs, traces, and query operations.
+                  Actual ingest costs from metrics, logs, and traces with genai_* signals.
                 </>
               }
             >
-              <DataTable
-                data={[
-                  {
-                    type: "Metrics ingest",
-                    volume: "500k datapoints",
-                    rate: "$0.00015",
-                    cost24h: "$0.75",
-                  },
-                  { type: "Logs ingest", volume: "5 GiB", rate: "$0.20", cost24h: "$1.00" },
-                  { type: "Traces ingest", volume: "3 GiB", rate: "$0.20", cost24h: "$0.60" },
-                  { type: "Query operations", volume: "6.4 GiB-scanned", rate: "$0.0035", cost24h: "$0.02" },
-                ]}
-                columns={[
-                  { id: "type", header: "Signal Type", accessor: "type" },
-                  { id: "volume", header: "Volume", accessor: "volume" },
-                  { id: "rate", header: "Rate", accessor: "rate" },
-                  { id: "cost24h", header: "Est. Cost (24h)", accessor: "cost24h" },
-                ]}
-              />
+              {costData && Array.isArray(costData) && (costData as any[]).length > 0 ? (
+                <DataTable
+                  data={(costData as any[]).map((row: any) => ({
+                    signal_type: row.signal_type || "Unknown",
+                    count: numberFormat.format(row.count || 0),
+                    cost_24h: currencyFormat.format(row.cost_24h || 0),
+                  }))}
+                  columns={[
+                    { id: "signal_type", header: "Signal Type", accessor: "signal_type" },
+                    { id: "count", header: "Count", accessor: "count" },
+                    { id: "cost_24h", header: "Est. Cost (24h)", accessor: "cost_24h" },
+                  ]}
+                />
+              ) : (
+                <Paragraph>No AI signals detected on this tenant yet.</Paragraph>
+              )}
             </Section>
 
             <Section
