@@ -7,6 +7,9 @@ export const Header = () => {
     <AppHeader>
       <AppHeader.Navigation>
         <AppHeader.Logo as={Link} to="/" />
+        <AppHeader.NavigationItem as={Link} to="/">
+          AI Data
+        </AppHeader.NavigationItem>
         <AppHeader.NavigationItem as={Link} to="/explore">
           Explore signals
         </AppHeader.NavigationItem>

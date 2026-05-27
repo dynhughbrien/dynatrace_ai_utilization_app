@@ -330,42 +330,8 @@ export const Home = () => {
     data: { timeframe },
   });
 
-  const costQuery = `
-fetch metric.series, from: now() - 24h
-| filter contains(lower(metric.key), "bedrock")
-    or contains(lower(metric.key), "openai")
-    or contains(lower(metric.key), "aiplatform")
-| fieldsAdd signal_type = "Metrics"
-| summarize {
-    signal_type,
-    count = count(),
-    cost_24h = count() * 0.00015
-}
-| append(
-    fetch logs, from: now() - 24h
-    | filter matchesValue(dt.tags, "genai*")
-        or contains(lower(content), "genai")
-    | fieldsAdd signal_type = "Logs"
-    | summarize {
-        signal_type,
-        count = count(),
-        cost_24h = count() * 500 * 0.0000002
-    }
-)
-| append(
-    fetch spans, from: now() - 24h
-    | filter exists(genai_operation_name)
-        or exists(genai_model)
-    | fieldsAdd signal_type = "Traces"
-    | summarize {
-        signal_type,
-        count = count(),
-        cost_24h = count() * 2048 * 0.0000004
-    }
-)
-`;
-
-  const { data: costData } = useDql({ query: costQuery });
+  // Cost query disabled temporarily—DQL append() across different table types not supported
+  const costData = undefined;
 
   const score = data?.score ?? 0;
   const accent = scoreAccent(score);
@@ -568,7 +534,9 @@ fetch metric.series, from: now() - 24h
       </Flex>
 
       <Tabs>
-        <Tab title="Traces" prefixIcon={<TracesIcon />}>
+        <Tab title="AI Data" prefixIcon={<AiIcon />}>
+          <Tabs>
+            <Tab title="Traces" prefixIcon={<TracesIcon />}>
           <Flex flexDirection="column" gap={16} paddingTop={16}>
             {data?.signals.traces.byProvider.length ? (
               <Section icon={AppEngineIcon} accent="warning" title="AI calls by provider">
@@ -667,9 +635,9 @@ fetch metric.series, from: now() - 24h
               <Paragraph>No trace signals on this tenant yet.</Paragraph>
             ) : null}
           </Flex>
-        </Tab>
+            </Tab>
 
-        <Tab title="Logs" prefixIcon={<LogsIcon />}>
+            <Tab title="Logs" prefixIcon={<LogsIcon />}>
           <Flex flexDirection="column" gap={16} paddingTop={16}>
             {data?.signals.logs.byModel.length ? (
               <Section
@@ -748,9 +716,9 @@ fetch metric.series, from: now() - 24h
               <Paragraph>No log signals on this tenant yet.</Paragraph>
             ) : null}
           </Flex>
-        </Tab>
+            </Tab>
 
-        <Tab title="Metrics" prefixIcon={<LineChartIcon />}>
+            <Tab title="Metrics" prefixIcon={<LineChartIcon />}>
           <Flex flexDirection="column" gap={16} paddingTop={16}>
             {data?.signals.metrics.topKeys.length ? (
               <Section icon={DatabaseIcon} accent="primary" title="Top AI metric keys">
@@ -766,10 +734,10 @@ fetch metric.series, from: now() - 24h
               <Paragraph>No AI-platform metric keys present on this tenant yet.</Paragraph>
             )}
           </Flex>
-        </Tab>
+            </Tab>
 
-        {data?.errors.length ? (
-          <Tab title={`Errors (${data.errors.length})`} prefixIcon={<CriticalIcon />}>
+            {data?.errors.length ? (
+              <Tab title={`Errors (${data.errors.length})`} prefixIcon={<CriticalIcon />}>
             <Flex flexDirection="column" gap={16} paddingTop={16}>
               <Section
                 icon={ProcessIcon}
@@ -791,10 +759,10 @@ fetch metric.series, from: now() - 24h
                 />
               </Section>
             </Flex>
-          </Tab>
-        ) : null}
+              </Tab>
+            ) : null}
 
-        <Tab title="Cost" prefixIcon={<TokenIcon />}>
+            <Tab title="Cost" prefixIcon={<TokenIcon />}>
           <Flex flexDirection="column" gap={16} paddingTop={16}>
             <Section
               icon={TokenIcon}
@@ -975,6 +943,8 @@ fetch metric.series, from: now() - 24h
               </Flex>
             </Section>
           </Flex>
+            </Tab>
+          </Tabs>
         </Tab>
       </Tabs>
     </Flex>
