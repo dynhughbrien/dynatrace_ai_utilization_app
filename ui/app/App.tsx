@@ -13,7 +13,11 @@ export const App = () => {
       </Page.Header>
       <Page.Main>
         <Routes>
-          <Route path="/" element={<Home />} />
+          <Route path="/" element={<Home activeTab="overview" />} />
+          <Route path="/traces" element={<Home activeTab="traces" />} />
+          <Route path="/logs" element={<Home activeTab="logs" />} />
+          <Route path="/metrics" element={<Home activeTab="metrics" />} />
+          <Route path="/cost" element={<Home activeTab="cost" />} />
           <Route path="/explore" element={<Explore />} />
         </Routes>
       </Page.Main>

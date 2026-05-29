@@ -1,4 +1,4 @@
-import React, { useState, type ComponentType, type ReactNode } from "react";
+import React, { useEffect, useState, type ComponentType, type ReactNode } from "react";
 
 import { Divider, Flex } from "@dynatrace/strato-components/layouts";
 import {
@@ -10,7 +10,6 @@ import {
 import { Chip, ProgressCircle } from "@dynatrace/strato-components/content";
 import { Button } from "@dynatrace/strato-components/buttons";
 import { DataTable } from "@dynatrace/strato-components/tables";
-import { Tab, Tabs } from "@dynatrace/strato-components/navigation";
 import { useAppFunction, useDql } from "@dynatrace-sdk/react-hooks";
 import Colors from "@dynatrace/strato-design-tokens/colors";
 import Borders from "@dynatrace/strato-design-tokens/borders";
@@ -322,8 +321,17 @@ const currencyFormat = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 2,
 });
 
-export const Home = () => {
+type HomeProps = {
+  activeTab?: "overview" | "traces" | "logs" | "metrics" | "cost";
+};
+
+export const Home = ({ activeTab = "overview" }: HomeProps) => {
   const [timeframe, setTimeframe] = useState<Timeframe>("24h");
+  const [selectedTab, setSelectedTab] = useState(activeTab);
+
+  useEffect(() => {
+    setSelectedTab(activeTab);
+  }, [activeTab]);
 
   const { data, error, isLoading, refetch } = useAppFunction<AiUtilizationReport>({
     name: "compute-ai-score",
@@ -533,12 +541,15 @@ export const Home = () => {
         />
       </Flex>
 
-      <Tabs>
-        <Tab title="AI Data" prefixIcon={<AiIcon />}>
-          <Tabs>
-            <Tab title="Traces" prefixIcon={<TracesIcon />}>
-          <Flex flexDirection="column" gap={16} paddingTop={16}>
-            {data?.signals.traces.byProvider.length ? (
+      {selectedTab === "overview" && (
+        <Flex flexDirection="column" gap={16} paddingTop={16}>
+          <Paragraph>Summary of AI utilization across all signals.</Paragraph>
+        </Flex>
+      )}
+
+      {selectedTab === "traces" && (
+        <Flex flexDirection="column" gap={16} paddingTop={16}>
+          {data?.signals.traces.byProvider.length ? (
               <Section icon={AppEngineIcon} accent="warning" title="AI calls by provider">
                 <DataTable
                   data={data.signals.traces.byProvider}
@@ -628,17 +639,17 @@ export const Home = () => {
               </Section>
             ) : null}
 
-            {!data?.signals.traces.byProvider.length &&
-            !data?.signals.traces.byModel.length &&
-            !data?.signals.traces.tokenUsage.length &&
-            !data?.signals.traces.recent7d.length ? (
-              <Paragraph>No trace signals on this tenant yet.</Paragraph>
-            ) : null}
-          </Flex>
-            </Tab>
+          {!data?.signals.traces.byProvider.length &&
+          !data?.signals.traces.byModel.length &&
+          !data?.signals.traces.tokenUsage.length &&
+          !data?.signals.traces.recent7d.length ? (
+            <Paragraph>No trace signals on this tenant yet.</Paragraph>
+          ) : null}
+        </Flex>
+      )}
 
-            <Tab title="Logs" prefixIcon={<LogsIcon />}>
-          <Flex flexDirection="column" gap={16} paddingTop={16}>
+      {selectedTab === "logs" && (
+        <Flex flexDirection="column" gap={16} paddingTop={16}>
             {data?.signals.logs.byModel.length ? (
               <Section
                 icon={LogsIcon}
@@ -710,16 +721,16 @@ export const Home = () => {
               </Section>
             ) : null}
 
-            {!data?.signals.logs.byModel.length &&
-            !data?.signals.logs.ollamaTopHosts.length &&
-            !data?.signals.logs.recent7d.length ? (
-              <Paragraph>No log signals on this tenant yet.</Paragraph>
-            ) : null}
-          </Flex>
-            </Tab>
+          {!data?.signals.logs.byModel.length &&
+          !data?.signals.logs.ollamaTopHosts.length &&
+          !data?.signals.logs.recent7d.length ? (
+            <Paragraph>No log signals on this tenant yet.</Paragraph>
+          ) : null}
+        </Flex>
+      )}
 
-            <Tab title="Metrics" prefixIcon={<LineChartIcon />}>
-          <Flex flexDirection="column" gap={16} paddingTop={16}>
+      {selectedTab === "metrics" && (
+        <Flex flexDirection="column" gap={16} paddingTop={16}>
             {data?.signals.metrics.topKeys.length ? (
               <Section icon={DatabaseIcon} accent="primary" title="Top AI metric keys">
                 <DataTable
@@ -730,40 +741,14 @@ export const Home = () => {
                   ]}
                 />
               </Section>
-            ) : (
-              <Paragraph>No AI-platform metric keys present on this tenant yet.</Paragraph>
-            )}
-          </Flex>
-            </Tab>
+          ) : (
+            <Paragraph>No AI-platform metric keys present on this tenant yet.</Paragraph>
+          )}
+        </Flex>
+      )}
 
-            {data?.errors.length ? (
-              <Tab title={`Errors (${data.errors.length})`} prefixIcon={<CriticalIcon />}>
-            <Flex flexDirection="column" gap={16} paddingTop={16}>
-              <Section
-                icon={ProcessIcon}
-                accent="critical"
-                title="Query errors"
-                description={
-                  <>
-                    Some queries did not return data — usually because the corresponding scope or signal
-                    isn&apos;t present in this tenant. The score still reflects what succeeded.
-                  </>
-                }
-              >
-                <DataTable
-                  data={data.errors}
-                  columns={[
-                    { id: "source", header: "Source", accessor: "source" },
-                    { id: "message", header: "Message", accessor: "message" },
-                  ]}
-                />
-              </Section>
-            </Flex>
-              </Tab>
-            ) : null}
-
-            <Tab title="Cost" prefixIcon={<TokenIcon />}>
-          <Flex flexDirection="column" gap={16} paddingTop={16}>
+      {selectedTab === "cost" && (
+        <Flex flexDirection="column" gap={16} paddingTop={16}>
             <Section
               icon={TokenIcon}
               accent={"primary" as const}
@@ -940,13 +925,10 @@ export const Home = () => {
                   For actual billed costs, see <Strong>Administration &gt; Usage and Billing</Strong> in your Dynatrace
                   tenant. Reference queries available in <Strong>queries/07-10_cost_*.dql</Strong>.
                 </Paragraph>
-              </Flex>
-            </Section>
-          </Flex>
-            </Tab>
-          </Tabs>
-        </Tab>
-      </Tabs>
+            </Flex>
+          </Section>
+        </Flex>
+      )}
     </Flex>
   );
 };

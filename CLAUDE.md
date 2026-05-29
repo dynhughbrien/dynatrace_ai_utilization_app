@@ -93,8 +93,6 @@ When wiring a query into the UI, port the DQL text into a `useDql({ query: ... }
 - Before generating new DQL, load the `dynatrace:dt-dql-essentials` skill (it's listed in the skills inventory) to avoid syntax pitfalls.
 
 
-
-
 ## Other Areas of Interest 
 
 https://github.com/dynatrace-oss/CustomerSuccess
